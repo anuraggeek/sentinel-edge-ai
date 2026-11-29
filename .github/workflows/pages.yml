@@ -1,5 +1,7 @@
 name: Deploy simulator
 
+# Publishes docs/ (the browser simulator) to https://anuraggeek.github.io/sentinel-edge-ai/
+
 on:
   push:
     branches: [main]
