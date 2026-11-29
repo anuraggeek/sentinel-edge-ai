@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  robot:
+    name: Robot base · STM32 (format · cppcheck · build · unit tests)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: firmware/blackpill
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install ARM toolchain and tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi cppcheck clang-format
+      - name: Check formatting
+        run: make format && git diff --exit-code
+      - name: Static analysis
+        run: make cppcheck
+      - name: Patrol brain unit tests (on the PC)
+        run: make host-tests
+      - name: Build firmware (tape mode and cliff mode)
+        run: |
+          make
+          make clean && make EDGE=cliff
+      - name: Build hardware bring-up tests
+        run: make tests
+
+  esp32:
+    name: ${{ matrix.name }} · PlatformIO build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Camera ESP32-CAM", dir: esp32-cam, env: esp32cam }
+          - { name: "Hub ESP32", dir: esp32-hub, env: esp32dev }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ matrix.dir }}-${{ hashFiles(format('firmware/{0}/platformio.ini', matrix.dir)) }}
+      - run: pip install platformio
+      - run: pio run -d firmware/${{ matrix.dir }}
+
+  ai:
+    name: AI front end parity (Python ↔ C ↔ JS)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - run: pip install numpy
+      - run: python tests/test_features.py

@@ -1,0 +1,43 @@
+name: Release
+
+# Publishing a GitHub release builds all three firmwares and attaches them, ready to flash.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi
+          pip install platformio esptool
+      - name: Robot base (STM32)
+        run: |
+          mkdir -p dist
+          make -C firmware/blackpill
+          cp firmware/blackpill/build/sentinel/sentinel.bin dist/sentinel-robot.bin
+          make -C firmware/blackpill clean
+          make -C firmware/blackpill EDGE=cliff
+          cp firmware/blackpill/build/sentinel/sentinel.bin dist/sentinel-robot-cliff.bin
+      - name: Camera and hub (ESP32), merged images for address 0x0
+        run: |
+          pio run -d firmware/esp32-cam
+          pio run -d firmware/esp32-hub
+          bash tools/merge_esp32.sh firmware/esp32-cam esp32cam dist/sentinel-cam.bin
+          bash tools/merge_esp32.sh firmware/esp32-hub esp32dev dist/sentinel-hub.bin
+      - name: Audio model
+        run: cp ml/out/sentinel_audio_int8.tflite ml/out/report.md dist/
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: dist/*
+          tag_name: ${{ github.event.release.tag_name }}
