@@ -1,0 +1,15 @@
+# Your Wi-Fi password and Telegram token
+firmware/common/secrets.h
+
+# Build output
+build/
+.pio/
+dist/
+__pycache__/
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
