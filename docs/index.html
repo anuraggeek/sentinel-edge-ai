@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinel simulator: edge-AI security patrol robot</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%9B%A1%EF%B8%8F%3C/text%3E%3C/svg%3E">
+<meta name="description" content="Browser simulator for Sentinel: STM32 patrol robot, ESP32-CAM person detection and an ESP32 sound-event model, all on-device.">
+<style>
+  :root {
+    --bg: #090d12; --panel: #10161d; --panel2: #151d26; --line: #223040; --text: #e6edf3; --muted: #8796a6;
+    --cyan: #22d3ee; --red: #f43f5e; --amber: #f59e0b; --green: #22c55e; --violet: #a78bfa;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .app { display: grid; grid-template-columns: minmax(0, 1fr) 360px; height: 100vh; }
+  .stage { position: relative; min-width: 0; }
+  #world { width: 100%; height: 100%; display: block; cursor: grab; }
+  .topbar { position: absolute; left: 14px; top: 12px; right: 14px; display: flex; gap: 10px; align-items: center; pointer-events: none; }
+  .brand { font-weight: 700; letter-spacing: .02em; background: rgba(16,22,29,.85); border: 1px solid var(--line); padding: 7px 12px; border-radius: 8px; }
+  .brand small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .pill { font: 600 12px var(--mono); padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line); background: rgba(16,22,29,.85); }
+  .hud { position: absolute; left: 14px; bottom: 12px; color: var(--muted); font: 12px var(--mono); pointer-events: none; background: rgba(9,13,18,.7); padding: 4px 8px; border-radius: 6px; }
+  aside { background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  section { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; font-weight: 600; display: flex; justify-content: space-between; }
+  h2 span { text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .btns { display: flex; flex-wrap: wrap; gap: 6px; }
+  button { font: 600 12px system-ui, sans-serif; color: var(--text); background: #1d2732; border: 1px solid #2c3a49; border-radius: 7px; padding: 7px 10px; cursor: pointer; }
+  button:hover { background: #253241; }
+  button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+  button.go { background: var(--green); color: #03140a; border-color: transparent; }
+  button.stop { background: var(--red); border-color: transparent; }
+  button.on { background: var(--cyan); color: #02161b; border-color: transparent; }
+  .state { display: flex; align-items: center; justify-content: space-between; }
+  .badge { font: 700 14px var(--mono); padding: 4px 10px; border-radius: 999px; background: #1f2937; }
+  .tof { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; text-align: center; margin-top: 8px; }
+  .tof div { background: #0c1218; border: 1px solid var(--line); border-radius: 7px; padding: 5px 2px; font-size: 11px; color: var(--muted); }
+  .tof b { display: block; color: var(--text); font: 600 14px var(--mono); }
+  .tel { font: 11px var(--mono); color: var(--muted); margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cam { display: grid; grid-template-columns: 144px 1fr; gap: 10px; align-items: center; }
+  #pov { width: 144px; height: 144px; image-rendering: pixelated; border-radius: 6px; border: 1px solid var(--line); background: #000; }
+  .meter { height: 8px; background: #0c1218; border-radius: 4px; overflow: hidden; border: 1px solid var(--line); }
+  .meter i { display: block; height: 100%; width: 0; background: var(--red); transition: width .2s; }
+  .bar { display: grid; grid-template-columns: 82px 1fr 36px; gap: 6px; align-items: center; margin: 4px 0; font-size: 12px; }
+  .bar .meter i { background: var(--amber); }
+  .bar.bg .meter i { background: #475569; }
+  .note { color: var(--muted); font-size: 11.5px; margin: 6px 0 0; }
+  .phone { background: #0e1621; border-radius: 14px; border: 1px solid var(--line); padding: 8px; max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  .msg { background: #182533; border-radius: 10px 10px 10px 2px; padding: 6px 9px; font-size: 12.5px; max-width: 95%; }
+  .msg img { display: block; width: 120px; image-rendering: pixelated; border-radius: 6px; margin-top: 5px; }
+  .msg time { display: block; color: var(--muted); font-size: 10.5px; text-align: right; }
+  .empty { color: var(--muted); font-size: 12px; text-align: center; padding: 10px; }
+  kbd { font: 11px var(--mono); background: #1d2732; border: 1px solid #2c3a49; border-radius: 4px; padding: 0 4px; }
+  a { color: var(--cyan); }
+  @media (max-width: 860px) { .app { grid-template-columns: 1fr; height: auto; } .stage { height: 60vh; } aside { border-left: 0; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="stage">
+    <canvas id="world" aria-label="Top-down map of a house with the Sentinel robot patrolling"></canvas>
+    <div class="topbar">
+      <div class="brand">Sentinel <small>edge-AI patrol robot · simulator</small></div>
+      <div class="pill" id="clock">00:00</div>
+    </div>
+    <div class="hud" id="hud">drag people around · <kbd>Space</kbd> start/stop · arrows = IR remote</div>
+  </div>
+
+  <aside>
+    <section>
+      <h2>Control <span>like the hub dashboard</span></h2>
+      <div class="btns">
+        <button class="go" id="bStart">Start patrol</button>
+        <button class="stop" id="bStop">Stop</button>
+        <button id="bLook">Look around</button>
+        <button id="bIntruder">+ Intruder</button>
+        <button id="bSpeed">Speed ×2</button>
+        <button id="bReset">Reset</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Robot · Black Pill <span>patrol.c</span></h2>
+      <div class="state"><span class="badge" id="state">IDLE</span><span class="mono" id="drive" style="font:12px var(--mono);color:var(--muted)">stop</span></div>
+      <div class="tof">
+        <div>Left ToF<b id="tl">—</b></div><div>Front ToF<b id="tf">—</b></div><div>Right ToF<b id="tr">—</b></div>
+      </div>
+      <div class="tel" id="tel">TEL IDLE</div>
+    </section>
+
+    <section>
+      <h2>Camera · ESP32-CAM <span>96×96 gray</span></h2>
+      <div class="cam">
+        <canvas id="pov" width="96" height="96" aria-label="What the robot camera sees"></canvas>
+        <div>
+          <div style="font-size:12px;margin-bottom:4px">person score <b id="pscore" style="font-family:var(--mono)">0%</b></div>
+          <div class="meter"><i id="pbar"></i></div>
+          <p class="note">Detections need 2 frames ≥ 70% (like the firmware). Score here is estimated from distance and angle; the real model runs on the ESP32-CAM.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Hearing · ESP32 + INMP441 <span id="micState">model: loading</span></h2>
+      <div id="bars"></div>
+      <div class="btns" style="margin-top:8px">
+        <button id="bMic">🎙 Use my microphone</button>
+      </div>
+      <div class="btns" style="margin-top:6px" id="soundBtns"></div>
+      <p class="note">With the mic on, the <b>real trained model</b> runs in your browser on live audio (87% test accuracy). Sound buttons inject a simulated event.</p>
+    </section>
+
+    <section>
+      <h2>Phone · Telegram <span>alerts</span></h2>
+      <div class="phone" id="phone"><div class="empty">Alerts from the hub and camera show up here.</div></div>
+    </section>
+
+    <p class="note" style="padding:0 4px">Code: <a href="https://github.com/anuraggeek/sentinel-edge-ai">github.com/anuraggeek/sentinel-edge-ai</a>. The patrol logic is a line-by-line port of <code>firmware/blackpill/Src/app/patrol.c</code>.</p>
+  </aside>
+</div>
+
+<script src="sentinel-audio.js"></script>
+<script>
+"use strict";
+// =================================================================================================
+// World (millimetres, x right, y down)
+// =================================================================================================
+const W = 6000, H = 4000;
+const rooms = [
+  { name: "Living room", x: 0, y: 0, w: 2600, h: 4000 },
+  { name: "Bedroom", x: 2600, y: 0, w: 3400, h: 2200 },
+  { name: "Kitchen", x: 2600, y: 2200, w: 3400, h: 1800 },
+];
+const walls = [
+  [0, 0, W, 0], [W, 0, W, H], [W, H, 0, H], [0, H, 0, 0],
+  [2600, 0, 2600, 1500], [2600, 2400, 2600, H],
+  [2600, 2200, 4200, 2200], [5100, 2200, W, 2200],
+];
+const furniture = [
+  { name: "sofa", x: 400, y: 2950, w: 1400, h: 420 },
+  { name: "table", x: 3600, y: 2950, w: 1000, h: 550 },
+  { name: "bed", x: 4300, y: 0, w: 1300, h: 1300 },
+];
+for (const f of furniture) {
+  walls.push([f.x, f.y, f.x + f.w, f.y], [f.x + f.w, f.y, f.x + f.w, f.y + f.h], [f.x + f.w, f.y + f.h, f.x, f.y + f.h], [f.x, f.y + f.h, f.x, f.y]);
+}
+const stairs = { x: 5200, y: 3000, w: 800, h: 1000 }; // floor edge: robot must not drive in
+
+// =================================================================================================
+// Patrol brain: port of firmware/blackpill/Src/app/patrol.c (keep in sync)
+// =================================================================================================
+const NO_RANGE = 0xffff;
+const S = { IDLE: "IDLE", PATROL: "PATROL", AVOID: "AVOID", EDGE: "EDGE", INVESTIGATE: "INVESTIGATE", HOLD: "HOLD", MANUAL: "MANUAL" };
+const LINE = { NONE: 0, FRONT: 1, BACK: 2, LEFT: 3, RIGHT: 4, FRONT_LEFT: 5, FRONT_RIGHT: 6, BACK_LEFT: 7, BACK_RIGHT: 8, DIAGONAL_LEFT: 9, DIAGONAL_RIGHT: 10 };
+const P = {
+  WALL_TARGET: 180, WALL_BAND: 60, WALL_LOST: 450, FRONT_BLOCKED: 220, FRONT_CLEAR: 400,
+  AVOID_MAX: 1500, WALL_SEEK: 3000, EDGE_REVERSE: 400, EDGE_TURN: 550, HOLD: 10000,
+  INV_STEPS: 8, INV_TURN: 250, INV_LOOK: 900, MANUAL_TIMEOUT: 600,
+};
+const out = (dir, speed) => ({ stop: false, dir, speed });
+const STOP = { stop: true, dir: "FORWARD", speed: "SLOW" };
+
+function patrolInit(p, now) { enter(p, S.IDLE, now); p.turnLeft = true; p.manual = STOP; }
+function enter(p, s, now) { p.wallLost = false; p.state = s; p.since = now; p.step = 0; p.stepSince = now; }
+const edgeOnLeft = (e) => [LINE.LEFT, LINE.FRONT_LEFT, LINE.BACK_LEFT, LINE.DIAGONAL_LEFT].includes(e);
+const edgeAtBack = (e) => [LINE.BACK, LINE.BACK_LEFT, LINE.BACK_RIGHT].includes(e);
+
+function wallFollow(p, i) {
+  const r = i.right;
+  if (r === NO_RANGE || r > P.WALL_LOST) {
+    if (!p.wallLost) { p.wallLost = true; p.wallLostSince = i.now; }
+    if (i.now - p.wallLostSince > P.WALL_SEEK) return out("FORWARD", "MEDIUM"); // open space: go find a wall
+    return out("ARCTURN_WIDE_RIGHT", "MEDIUM");
+  }
+  p.wallLost = false;
+  if (r > P.WALL_TARGET + P.WALL_BAND) return out("ARCTURN_WIDE_RIGHT", "MEDIUM");
+  if (r + P.WALL_BAND < P.WALL_TARGET) return out("ARCTURN_WIDE_LEFT", "MEDIUM");
+  return out("FORWARD", "MEDIUM");
+}
+
+function handleCommand(p, i) {
+  const now = i.now;
+  switch (i.cmd) {
+    case "START": enter(p, S.PATROL, now); break;
+    case "STOP": enter(p, S.IDLE, now); break;
+    case "HOLD": if (p.state !== S.IDLE) enter(p, S.HOLD, now); break;
+    case "INVESTIGATE": if (p.state === S.PATROL || p.state === S.AVOID) enter(p, S.INVESTIGATE, now); break;
+    case "MAN F": case "MAN B": case "MAN L": case "MAN R":
+      p.manual = out({ "MAN F": "FORWARD", "MAN B": "REVERSE", "MAN L": "ROTATE_LEFT", "MAN R": "ROTATE_RIGHT" }[i.cmd], "MEDIUM");
+      enter(p, S.MANUAL, now); break;
+  }
+}
+
+function patrolStep(p, i) {
+  const now = i.now;
+  handleCommand(p, i);
+  if (i.edge !== LINE.NONE && p.state !== S.IDLE && p.state !== S.MANUAL && p.state !== S.EDGE) {
+    p.turnLeft = !edgeOnLeft(i.edge);
+    enter(p, S.EDGE, now);
+    p.step = edgeAtBack(i.edge) ? 1 : 0;
+  }
+  const inState = now - p.since, inStep = now - p.stepSince;
+  const rot = () => out(p.turnLeft ? "ROTATE_LEFT" : "ROTATE_RIGHT", "MEDIUM");
+  switch (p.state) {
+    case S.IDLE: return STOP;
+    case S.MANUAL:
+      if (inState > P.MANUAL_TIMEOUT) { enter(p, S.IDLE, now); return STOP; }
+      return p.manual;
+    case S.PATROL:
+      if (i.front < P.FRONT_BLOCKED) { p.turnLeft = i.left >= i.right; enter(p, S.AVOID, now); return rot(); }
+      return wallFollow(p, i);
+    case S.AVOID:
+      if (i.front > P.FRONT_CLEAR || inState > P.AVOID_MAX) { enter(p, S.PATROL, now); return wallFollow(p, i); }
+      return rot();
+    case S.EDGE:
+      if (p.step === 0) {
+        if (inStep < P.EDGE_REVERSE) return out("REVERSE", "MEDIUM");
+        p.step = 1; p.stepSince = now;
+      }
+      if (now - p.stepSince < P.EDGE_TURN) return rot();
+      enter(p, S.PATROL, now); return wallFollow(p, i);
+    case S.INVESTIGATE: {
+      if (inStep >= P.INV_TURN + P.INV_LOOK) { p.step++; p.stepSince = now; }
+      if (p.step >= P.INV_STEPS) { enter(p, S.PATROL, now); return wallFollow(p, i); }
+      if (now - p.stepSince < P.INV_TURN) return out("ROTATE_LEFT", "SLOW");
+      return STOP;
+    }
+    case S.HOLD:
+      if (inState > P.HOLD) { enter(p, S.PATROL, now); return wallFollow(p, i); }
+      return STOP;
+  }
+  return STOP;
+}
+
+// drive.c: speed map and direction -> wheel duty (%)
+const SPEED = { SLOW: 35, MEDIUM: 55, FAST: 80, MAX: 100 };
+function wheels(o) {
+  if (o.stop) return [0, 0];
+  const b = SPEED[o.speed];
+  switch (o.dir) {
+    case "FORWARD": return [b, b];
+    case "REVERSE": return [-b, -b];
+    case "ROTATE_LEFT": return [-b, b];
+    case "ROTATE_RIGHT": return [b, -b];
+    case "ARCTURN_WIDE_LEFT": return [b * 0.75, b];
+    case "ARCTURN_WIDE_RIGHT": return [b, b * 0.75];
+    default: return [b, b];
+  }
+}
+
+// =================================================================================================
+// Geometry
+// =================================================================================================
+function raySeg(ox, oy, dx, dy, s) {
+  const [x1, y1, x2, y2] = s, ex = x2 - x1, ey = y2 - y1;
+  const den = dx * ey - dy * ex;
+  if (Math.abs(den) < 1e-9) return Infinity;
+  const t = ((x1 - ox) * ey - (y1 - oy) * ex) / den, u = ((x1 - ox) * dy - (y1 - oy) * dx) / den;
+  return t >= 0 && u >= 0 && u <= 1 ? t : Infinity;
+}
+function rayCircle(ox, oy, dx, dy, cx, cy, r) {
+  const fx = ox - cx, fy = oy - cy, b = fx * dx + fy * dy, c = fx * fx + fy * fy - r * r, disc = b * b - c;
+  if (disc < 0) return Infinity;
+  const t = -b - Math.sqrt(disc);
+  return t >= 0 ? t : Infinity;
+}
+function castWalls(ox, oy, a) {
+  const dx = Math.cos(a), dy = Math.sin(a);
+  let best = Infinity;
+  for (const s of walls) best = Math.min(best, raySeg(ox, oy, dx, dy, s));
+  return best;
+}
+function cast(ox, oy, a, withPeople = true) {
+  let best = castWalls(ox, oy, a);
+  if (withPeople) for (const p of people) best = Math.min(best, rayCircle(ox, oy, Math.cos(a), Math.sin(a), p.x, p.y, p.r));
+  return best;
+}
+function segDist(px, py, s) {
+  const [x1, y1, x2, y2] = s, ex = x2 - x1, ey = y2 - y1, l2 = ex * ex + ey * ey;
+  const t = Math.max(0, Math.min(1, ((px - x1) * ex + (py - y1) * ey) / l2));
+  return Math.hypot(px - (x1 + t * ex), py - (y1 + t * ey));
+}
+const inRect = (x, y, r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+function lineOfSight(ax, ay, bx, by) {
+  const d = Math.hypot(bx - ax, by - ay);
+  return castWalls(ax, ay, Math.atan2(by - ay, bx - ax)) > d;
+}
+const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+
+// =================================================================================================
+// Simulation state
+// =================================================================================================
+const ROBOT_R = 70, WHEEL_BASE = 110, MM_PER_S_AT_100 = 500, TOF_MAX = 1200;
+let robot, brain, people, simTime, speedMul = 2, trail, pendingCmd, camStreak, lastPersonAlert, personScore, ranges, edge, lastOut;
+
+function reset() {
+  robot = { x: 1500, y: 230, a: Math.PI, w: 0 };
+  brain = {}; patrolInit(brain, 0);
+  people = [makePerson("Resident", [[3300, 2700], [4900, 2700], [4900, 3700], [3300, 3700]], "#60a5fa")];
+  simTime = 0; trail = []; pendingCmd = null; camStreak = 0; lastPersonAlert = -1e9; personScore = 0;
+  ranges = { front: NO_RANGE, left: NO_RANGE, right: NO_RANGE }; edge = LINE.NONE; lastOut = STOP;
+  phoneEl.innerHTML = '<div class="empty">Alerts from the hub and camera show up here.</div>';
+}
+function makePerson(name, path, color) {
+  return { name, path, i: 0, x: path[0][0], y: path[0][1], r: 200, color, pause: 0, dragged: false };
+}
+function addIntruder() {
+  const p = makePerson("Intruder", [[2600, 1950], [1800, 1950], [1200, 1200], [800, 2600], [2000, 2700]], "#f43f5e");
+  p.x = 2700; p.y = 1950; people.push(p);
+  if (people.length > 4) people.splice(1, 1);
+}
+
+function updatePeople(dt) {
+  for (const p of people) {
+    if (p.dragged) continue;
+    if (p.pause > 0) { p.pause -= dt; continue; }
+    const [tx, ty] = p.path[p.i], d = Math.hypot(tx - p.x, ty - p.y), step = 450 * dt / 1000;
+    if (d < step) { p.i = (p.i + 1) % p.path.length; p.pause = 600 + Math.random() * 1400; }
+    else { p.x += (tx - p.x) / d * step; p.y += (ty - p.y) / d * step; }
+  }
+}
+
+function sense() {
+  const ca = Math.cos(robot.a), sa = Math.sin(robot.a);
+  const at = (fx, fy) => [robot.x + ca * fx - sa * fy, robot.y + sa * fx + ca * fy];
+  const tof = (fx, fy, rel) => {
+    const [x, y] = at(fx, fy), d = cast(x, y, robot.a + rel);
+    return d <= TOF_MAX ? Math.max(0, Math.round(d + gauss() * 4)) : NO_RANGE;
+  };
+  ranges = { front: tof(55, 0, 0), left: tof(0, -50, -Math.PI / 2), right: tof(0, 50, Math.PI / 2) };
+  // TCRT5000 at the four corners (line.c mapping)
+  const seen = ([fx, fy]) => { const [x, y] = at(fx, fy); return inRect(x, y, stairs); };
+  const fl = seen([45, -40]), fr = seen([45, 40]), bl = seen([-45, -40]), br = seen([-45, 40]);
+  edge = fl && fr ? LINE.FRONT : bl && br ? LINE.BACK : fl && bl ? LINE.LEFT : fr && br ? LINE.RIGHT
+    : fl ? LINE.FRONT_LEFT : fr ? LINE.FRONT_RIGHT : bl ? LINE.BACK_LEFT : br ? LINE.BACK_RIGHT : LINE.NONE;
+}
+
+function collides(x, y) {
+  if (walls.some((s) => segDist(x, y, s) < ROBOT_R)) return true;
+  return people.some((p) => Math.hypot(p.x - x, p.y - y) < p.r + ROBOT_R);
+}
+
+function physics(o, dt) {
+  const [l, r] = wheels(o).map((v) => (v / 100) * MM_PER_S_AT_100);
+  const v = (l + r) / 2, w = (l - r) / WHEEL_BASE, s = dt / 1000;
+  robot.w = w;
+  robot.a += w * s;
+  const nx = robot.x + Math.cos(robot.a) * v * s, ny = robot.y + Math.sin(robot.a) * v * s;
+  if (!collides(nx, ny)) { robot.x = nx; robot.y = ny; }
+  else if (!collides(nx, robot.y)) robot.x = nx; // slide along the obstacle
+  else if (!collides(robot.x, ny)) robot.y = ny;
+}
+
+// ---- camera (ESP32-CAM): runs at 2 fps like the real board --------------------------------------
+const FOV = Math.PI / 3, CAM_RANGE = 4500;
+function cameraFrame() {
+  let best = 0, target = null;
+  for (const p of people) {
+    const d = Math.hypot(p.x - robot.x, p.y - robot.y);
+    let rel = Math.atan2(p.y - robot.y, p.x - robot.x) - robot.a;
+    rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+    if (d > CAM_RANGE || Math.abs(rel) > FOV / 2 || !lineOfSight(robot.x, robot.y, p.x, p.y)) continue;
+    const size = Math.max(0, Math.min(1, (2 * Math.atan(p.r / d) - 0.07) / 0.17));
+    const center = 1 - 0.3 * Math.abs(rel) / (FOV / 2);
+    const blur = Math.abs(robot.w) > 1.5 ? 0.6 : 1;
+    const s = 0.12 + 0.85 * size * center * blur;
+    if (s > best) { best = s; target = p; }
+  }
+  personScore = Math.max(0, Math.min(0.99, (target ? best : 0.06) + gauss() * 0.04));
+  camStreak = personScore >= 0.7 ? camStreak + 1 : 0;
+  if (camStreak >= 2 && simTime - lastPersonAlert > 15000) {
+    lastPersonAlert = simTime; camStreak = 0;
+    const pct = Math.round(personScore * 100);
+    pendingCmd = "HOLD"; // hub -> robot
+    renderPOV();
+    phone(`Sentinel: person detected (${pct}%), photo sent by the camera`, upscale(povEl));
+  }
+}
+
+// =================================================================================================
+// Hearing: the real model from ml/train_audio.py, on your microphone
+// =================================================================================================
+let model = null, probs = [1, 0, 0, 0, 0, 0], soundStreak = 0, soundClass = 0;
+const lastSoundAlert = {};
+const CLASSES = ["background", "glass_break", "knock", "alarm", "dog_bark", "footsteps"];
+fetch("model/audio_model.json").then((r) => r.json()).then((m) => { model = m; micStateEl.textContent = "model: ready"; })
+  .catch(() => { micStateEl.textContent = "model: failed to load"; });
+
+function onSoundProbs(p, simulated) {
+  probs = p;
+  let best = 0;
+  for (let c = 1; c < p.length; c++) if (p[c] > p[best]) best = c;
+  if (p[0] > p[best]) best = 0;
+  if (best !== 0 && p[best] >= 0.6) { soundStreak = best === soundClass ? soundStreak + 1 : 1; soundClass = best; }
+  else soundStreak = 0;
+  if ((soundStreak >= 2 || simulated) && best !== 0 && simTime - (lastSoundAlert[best] || -1e9) > 15000) {
+    lastSoundAlert[best] = simTime; soundStreak = 0;
+    pendingCmd = "INVESTIGATE";
+    phone(`Sentinel: heard ${CLASSES[best]} (${Math.round(p[best] * 100)}%)${simulated ? " [simulated]" : ""}, robot is looking around`);
+  }
+}
+
+let mic = null;
+async function toggleMic() {
+  if (mic) { mic.stream.getTracks().forEach((t) => t.stop()); mic.ctx.close(); clearInterval(mic.timer); mic = null; micBtn.classList.remove("on"); micBtn.textContent = "🎙 Use my microphone"; micStateEl.textContent = "model: ready"; return; }
+  if (!model) return;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    let ctx;
+    try { ctx = new AudioContext({ sampleRate: 16000 }); } catch (e) { ctx = new AudioContext(); }
+    const src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1);
+    const ring = new Float32Array(SentinelAudio.WIN); let wr = 0;
+    const ratio = ctx.sampleRate / SentinelAudio.SR; let phase = 0;
+    proc.onaudioprocess = (e) => {
+      const x = e.inputBuffer.getChannelData(0);
+      for (; phase < x.length; phase += ratio) { ring[wr] = x[Math.floor(phase)]; wr = (wr + 1) % ring.length; }
+      phase -= x.length;
+    };
+    src.connect(proc); proc.connect(ctx.destination);
+    const timer = setInterval(() => {
+      const win = new Float32Array(ring.length);
+      for (let i = 0; i < ring.length; i++) win[i] = ring[(wr + i) % ring.length];
+      onSoundProbs(SentinelAudio.predict(model, SentinelAudio.logmel(win)), false);
+    }, 500);
+    mic = { stream, ctx, timer };
+    micBtn.classList.add("on"); micBtn.textContent = "🎙 Listening… (stop)"; micStateEl.textContent = "real model · on-device";
+  } catch (e) { micStateEl.textContent = "mic blocked"; }
+}
+
+function simulateSound(c) {
+  const p = CLASSES.map((_, i) => (i === c ? 0.82 + Math.random() * 0.15 : Math.random() * 0.05));
+  const s = p.reduce((a, b) => a + b, 0);
+  onSoundProbs(p.map((v) => v / s), true);
+  setTimeout(() => { if (!mic) probs = [1, 0, 0, 0, 0, 0]; }, 2500);
+}
+
+// =================================================================================================
+// Rendering
+// =================================================================================================
+const cv = document.getElementById("world"), g = cv.getContext("2d");
+const povEl = document.getElementById("pov"), pg = povEl.getContext("2d");
+const $ = (id) => document.getElementById(id);
+const phoneEl = $("phone"), micStateEl = $("micState"), micBtn = $("bMic");
+let view = { s: 0.1, ox: 0, oy: 0 };
+
+function fit() {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = r.width * dpr; cv.height = r.height * dpr;
+  const s = Math.min((r.width - 40) / W, (r.height - 90) / H);
+  view = { s: s * dpr, ox: (r.width - W * s) / 2 * dpr, oy: (60 + (r.height - 90 - H * s) / 2) * dpr };
+}
+const X = (x) => view.ox + x * view.s, Y = (y) => view.oy + y * view.s;
+
+function drawWorld() {
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = "#090d12"; g.fillRect(0, 0, cv.width, cv.height);
+  // floors
+  rooms.forEach((r, i) => { g.fillStyle = ["#121a22", "#141b20", "#13191f"][i]; g.fillRect(X(r.x), Y(r.y), r.w * view.s, r.h * view.s); });
+  // stairs hatch
+  g.save(); g.beginPath(); g.rect(X(stairs.x), Y(stairs.y), stairs.w * view.s, stairs.h * view.s); g.clip();
+  g.fillStyle = "#1c1208"; g.fill(); g.strokeStyle = "#f59e0b55"; g.lineWidth = 2 * (view.s * 10);
+  for (let k = -H; k < W; k += 120) { g.beginPath(); g.moveTo(X(k), Y(stairs.y)); g.lineTo(X(k + 1000), Y(stairs.y + 1000)); g.stroke(); }
+  g.restore();
+  g.fillStyle = "#f59e0b"; g.font = `${Math.max(10, 13 * view.s * 10)}px system-ui`; g.fillText("STAIRS ↓", X(stairs.x + 60), Y(stairs.y + 160)); g.fillText("edge", X(stairs.x + 60), Y(stairs.y + 330));
+  // furniture
+  for (const f of furniture) { g.fillStyle = "#1d2833"; g.fillRect(X(f.x), Y(f.y), f.w * view.s, f.h * view.s); g.fillStyle = "#64748b"; g.fillText(f.name, X(f.x + 40), Y(f.y + f.h / 2 + 40)); }
+  // room labels
+  g.fillStyle = "#3b4b5c"; g.font = `600 ${Math.max(11, 15 * view.s * 10)}px system-ui`;
+  rooms.forEach((r) => g.fillText(r.name.toUpperCase(), X(r.x + 120), Y(r.y + r.h - 120)));
+  // walls
+  g.strokeStyle = "#cbd5e1"; g.lineCap = "round"; g.lineWidth = Math.max(3, 60 * view.s);
+  for (const s of walls.slice(0, 8)) { g.beginPath(); g.moveTo(X(s[0]), Y(s[1])); g.lineTo(X(s[2]), Y(s[3])); g.stroke(); }
+  // trail
+  g.strokeStyle = "#22d3ee30"; g.lineWidth = Math.max(1.5, 20 * view.s); g.beginPath();
+  trail.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.stroke();
+  // camera cone
+  g.fillStyle = personScore >= 0.7 ? "#f43f5e22" : "#a78bfa18";
+  g.beginPath(); g.moveTo(X(robot.x), Y(robot.y));
+  for (let k = 0; k <= 24; k++) { const a = robot.a - FOV / 2 + (FOV * k) / 24, d = Math.min(CAM_RANGE, castWalls(robot.x, robot.y, a)); g.lineTo(X(robot.x + Math.cos(a) * d), Y(robot.y + Math.sin(a) * d)); }
+  g.closePath(); g.fill();
+  // people
+  for (const p of people) {
+    g.fillStyle = p.color; g.beginPath(); g.arc(X(p.x), Y(p.y), p.r * view.s, 0, 2 * Math.PI); g.fill();
+    g.fillStyle = "#0b0f14"; g.beginPath(); g.arc(X(p.x), Y(p.y), p.r * 0.45 * view.s, 0, 2 * Math.PI); g.fill();
+    g.fillStyle = "#e2e8f0"; g.font = `${Math.max(10, 12 * view.s * 10)}px system-ui`; g.fillText(p.name, X(p.x - p.r), Y(p.y - p.r - 50));
+  }
+  // ToF rays
+  const ca = Math.cos(robot.a), sa = Math.sin(robot.a);
+  [[55, 0, 0, ranges.front], [0, -50, -Math.PI / 2, ranges.left], [0, 50, Math.PI / 2, ranges.right]].forEach(([fx, fy, rel, d]) => {
+    const x = robot.x + ca * fx - sa * fy, y = robot.y + sa * fx + ca * fy, L = d === NO_RANGE ? TOF_MAX : d;
+    g.strokeStyle = d === NO_RANGE ? "#22d3ee30" : "#22d3eeaa"; g.lineWidth = Math.max(1, 12 * view.s);
+    g.beginPath(); g.moveTo(X(x), Y(y)); g.lineTo(X(x + Math.cos(robot.a + rel) * L), Y(y + Math.sin(robot.a + rel) * L)); g.stroke();
+  });
+  // robot
+  g.save(); g.translate(X(robot.x), Y(robot.y)); g.rotate(robot.a);
+  const s = view.s;
+  g.fillStyle = "#0f172a"; g.strokeStyle = edge ? "#f59e0b" : "#22d3ee"; g.lineWidth = Math.max(2, 14 * s);
+  g.beginPath(); g.roundRect(-55 * s, -50 * s, 110 * s, 100 * s, 18 * s); g.fill(); g.stroke();
+  g.fillStyle = "#f97316"; g.fillRect(-35 * s, -62 * s, 70 * s, 14 * s); g.fillRect(-35 * s, 48 * s, 70 * s, 14 * s);
+  g.fillStyle = "#a78bfa"; g.beginPath(); g.arc(38 * s, 0, 12 * s, 0, 2 * Math.PI); g.fill();
+  g.restore();
+}
+
+function renderPOV() {
+  const N = 96, f = 48 / Math.tan(FOV / 2), camH = 150;
+  pg.fillStyle = "#2a2a2a"; pg.fillRect(0, 0, N, N / 2);
+  const grd = pg.createLinearGradient(0, N / 2, 0, N); grd.addColorStop(0, "#3a3a3a"); grd.addColorStop(1, "#7a7a7a");
+  pg.fillStyle = grd; pg.fillRect(0, N / 2, N, N / 2);
+  const zbuf = new Float32Array(N);
+  for (let c = 0; c < N; c++) {
+    const rel = Math.atan((c - N / 2 + 0.5) / f), d = castWalls(robot.x, robot.y, robot.a + rel) * Math.cos(rel);
+    zbuf[c] = d;
+    const top = N / 2 - (f * (2400 - camH)) / d, bot = N / 2 + (f * camH) / d, shade = Math.max(40, Math.min(200, 230 - d / 25));
+    pg.fillStyle = `rgb(${shade},${shade},${shade})`; pg.fillRect(c, top, 1, bot - top);
+  }
+  const vis = people.map((p) => ({ p, d: Math.hypot(p.x - robot.x, p.y - robot.y) })).sort((a, b) => b.d - a.d);
+  for (const { p, d } of vis) {
+    let rel = Math.atan2(p.y - robot.y, p.x - robot.x) - robot.a; rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+    if (Math.abs(rel) > FOV / 2 + 0.2) continue;
+    const zc = d * Math.cos(rel), cx = N / 2 + f * Math.tan(rel), half = (f * 220) / zc;
+    const top = N / 2 - (f * (1700 - camH)) / zc, bot = N / 2 + (f * camH) / zc;
+    for (let c = Math.floor(cx - half); c <= cx + half; c++) {
+      if (c < 0 || c >= N || zbuf[c] < zc) continue;
+      const k = (c - cx) / half, body = Math.sqrt(Math.max(0, 1 - k * k));
+      pg.fillStyle = "#1b1b1b"; pg.fillRect(c, top + (bot - top) * 0.16, 1, (bot - top) * 0.84 * (0.7 + 0.3 * body));
+      if (Math.abs(k) < 0.45) { pg.fillStyle = "#9a9a9a"; pg.fillRect(c, top, 1, (bot - top) * 0.15); }
+    }
+  }
+}
+function upscale(c) { const t = document.createElement("canvas"); t.width = t.height = 192; const x = t.getContext("2d"); x.imageSmoothingEnabled = false; x.drawImage(c, 0, 0, 192, 192); return t.toDataURL("image/png"); }
+
+function phone(text, img) {
+  if (phoneEl.querySelector(".empty")) phoneEl.innerHTML = "";
+  const m = document.createElement("div"); m.className = "msg";
+  const mins = Math.floor(simTime / 60000), secs = Math.floor(simTime / 1000) % 60;
+  m.innerHTML = `${text.replace(/</g, "&lt;")}${img ? `<img src="${img}" alt="camera snapshot">` : ""}<time>${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}</time>`;
+  phoneEl.prepend(m);
+}
+
+const fmt = (v) => (v === NO_RANGE ? "—" : v + " mm");
+const stateColors = { IDLE: "#334155", PATROL: "#155e75", AVOID: "#3730a3", EDGE: "#92400e", INVESTIGATE: "#854d0e", HOLD: "#9f1239", MANUAL: "#4c1d95" };
+function drawPanels() {
+  $("state").textContent = brain.state; $("state").style.background = stateColors[brain.state];
+  $("drive").textContent = lastOut.stop ? "stop" : `${lastOut.dir.toLowerCase()} · ${lastOut.speed.toLowerCase()}`;
+  $("tl").textContent = fmt(ranges.left); $("tf").textContent = fmt(ranges.front); $("tr").textContent = fmt(ranges.right);
+  $("tel").textContent = `TEL ${brain.state} ${ranges.front} ${ranges.left} ${ranges.right} ${edge}`;
+  $("pscore").textContent = Math.round(personScore * 100) + "%"; $("pbar").style.width = personScore * 100 + "%";
+  $("bars").innerHTML = CLASSES.map((c, i) => `<div class="bar ${i ? "" : "bg"}"><span>${c}</span><div class="meter"><i style="width:${Math.round(probs[i] * 100)}%"></i></div><span>${Math.round(probs[i] * 100)}%</span></div>`).join("");
+  const m = Math.floor(simTime / 60000), s = Math.floor(simTime / 1000) % 60;
+  $("clock").textContent = `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")} · ×${speedMul}`;
+}
+
+// =================================================================================================
+// Main loop: fixed 10 ms steps like the firmware loop
+// =================================================================================================
+const DT = 10;
+let acc = 0, last = performance.now(), nextTof = 0, nextCam = 0, nextTrail = 0;
+function frame(now) {
+  acc += Math.min(100, now - last) * speedMul; last = now;
+  while (acc >= DT) {
+    acc -= DT; simTime += DT;
+    if (simTime >= nextTof) { sense(); nextTof = simTime + 33; }       // VL53L0X ~30 Hz
+    if (simTime >= nextCam) { cameraFrame(); nextCam = simTime + 500; } // ESP32-CAM ~2 fps
+    const input = { now: simTime, front: ranges.front, left: ranges.left, right: ranges.right, edge, cmd: pendingCmd };
+    pendingCmd = null;
+    lastOut = patrolStep(brain, input);
+    physics(lastOut, DT);
+    updatePeople(DT);
+    if (simTime >= nextTrail) { trail.push([robot.x, robot.y]); if (trail.length > 900) trail.shift(); nextTrail = simTime + 150; }
+  }
+  drawWorld(); renderPOV(); drawPanels();
+  requestAnimationFrame(frame);
+}
+
+// ---- input ------------------------------------------------------------------------------------
+$("bStart").onclick = () => (pendingCmd = "START");
+$("bStop").onclick = () => (pendingCmd = "STOP");
+$("bLook").onclick = () => (pendingCmd = "INVESTIGATE");
+$("bIntruder").onclick = addIntruder;
+$("bReset").onclick = reset;
+$("bSpeed").onclick = (e) => { speedMul = speedMul === 1 ? 2 : speedMul === 2 ? 4 : 1; e.target.textContent = `Speed ×${speedMul}`; };
+micBtn.onclick = toggleMic;
+$("soundBtns").innerHTML = CLASSES.slice(1).map((c, i) => `<button data-c="${i + 1}">${c.replace("_", " ")}</button>`).join("");
+$("soundBtns").onclick = (e) => { const c = e.target.dataset.c; if (c) simulateSound(+c); };
+addEventListener("keydown", (e) => {
+  const k = { ArrowUp: "MAN F", ArrowDown: "MAN B", ArrowLeft: "MAN L", ArrowRight: "MAN R" }[e.key];
+  if (k) { pendingCmd = k; e.preventDefault(); }
+  if (e.code === "Space" && e.target === document.body) { pendingCmd = brain.state === S.IDLE ? "START" : "STOP"; e.preventDefault(); }
+});
+let drag = null;
+const toWorld = (e) => { const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; return [((e.clientX - r.left) * d - view.ox) / view.s, ((e.clientY - r.top) * d - view.oy) / view.s]; };
+cv.addEventListener("pointerdown", (e) => { const [x, y] = toWorld(e); drag = people.find((p) => Math.hypot(p.x - x, p.y - y) < p.r * 1.4) || null; if (drag) { drag.dragged = true; cv.setPointerCapture(e.pointerId); } });
+cv.addEventListener("pointermove", (e) => { if (!drag) return; const [x, y] = toWorld(e); drag.x = Math.max(200, Math.min(W - 200, x)); drag.y = Math.max(200, Math.min(H - 200, y)); });
+cv.addEventListener("pointerup", () => { if (drag) { drag.dragged = false; drag.pause = 2500; } drag = null; });
+addEventListener("resize", fit);
+
+reset(); fit(); requestAnimationFrame(frame);
+setTimeout(() => (pendingCmd = "START"), 800); // start patrolling on load
+</script>
+</body>
+</html>
