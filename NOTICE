@@ -1,0 +1,19 @@
+Sentinel includes or is derived from the following third-party work.
+
+1. Robot base drivers (firmware/blackpill/Src/drivers, Src/common, Src/app/drive.*, line.*)
+   From https://github.com/anuraggeek/nsumo-blackpill (MIT), which adapts work by
+   Artful Bytes (https://github.com/artfulbytes/nsumo_video, MIT).
+
+2. Person detection model (firmware/esp32-cam/src/person_detect_model_data.*)
+   Copyright 2019 The TensorFlow Authors. Apache License 2.0.
+   Distributed via https://github.com/tanakamasayuki/Arduino_TensorFlowLite_ESP32.
+
+3. TensorFlow Lite Micro (PlatformIO dependency, not vendored)
+   Copyright The TensorFlow Authors. Apache License 2.0.
+
+4. Sound-event model (firmware/esp32-hub/src/audio_model_data.cc, docs/model/audio_model.json,
+   ml/out/sentinel_audio_int8.tflite)
+   Trained on ESC-50: K. J. Piczak, "ESC: Dataset for Environmental Sound Classification",
+   ACM Multimedia 2015. ESC-50 is licensed CC BY-NC 3.0, so these model weights are provided
+   for NON-COMMERCIAL use only. Retrain with your own recordings (see docs/ml.md) for any
+   commercial use. The training code itself is MIT.
